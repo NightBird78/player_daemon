@@ -1,19 +1,31 @@
 import json
 from mutagen.easyid3 import EasyID3
+from mutagen.id3 import ID3
 import asyncio
 import os
+from pathlib import Path
+from mutagen import File
+import base64
+import mimetypes
+from rapidfuzz import fuzz, process
 import sys
 import time
 from yt_dlp import YoutubeDL
 import subprocess
 import concurrent.futures
 from logger import setup_logger
+from config import LOCAL_DIR
 
 log = setup_logger("utils")
 
 
 async def search(text):
     """шукає перші 5 результатів за текстом та повертає дані разом із прев'ю"""
+
+    if text.startswith("/"):
+        return fuzzy_search_music(
+            text[1:], scan_audio_files(LOCAL_DIR)
+        )
 
     ydl_opts = {
         "format": "bestaudio/best",
@@ -54,6 +66,103 @@ async def search(text):
 
     return await asyncio.to_thread(find)
 
+
+def scan_audio_files(directory: str):
+    """Сканує директорію та збирає метадані з аудіофайлів."""
+    audio_extensions = {".mp3", ".flac", ".m4a", ".ogg", ".wav", ".opus"}
+    music_data = []
+
+    for file_path in Path(directory).rglob("*"):
+        if file_path.suffix.lower() in audio_extensions:
+            try:
+                audio = File(file_path, easy=True)
+                if audio is not None:
+                    artist = audio.get("artist", ["Unknown Artist"])[0]
+                    title = audio.get("title", [file_path.stem])[0]
+                    album = audio.get("album", ["Unknown Album"])[0]
+
+                    display_name = f"{artist} - {title} ({album})"
+                    music_data.append(
+                        {
+                            "path": str(file_path),
+                            "artist": artist,
+                            "title": title,
+                            "album": album,
+                            "display_name": display_name,
+                        }
+                    )
+            except Exception as e:
+                print(f"Помилка читання файлу {file_path.name}: {e}")
+
+    return music_data
+
+
+def fuzzy_search_music(query: str, music_data: list, limit: int = 5):
+    """Виконує нечіткий пошук за зібраними метаданими."""
+    if not music_data:
+        return []
+
+    choices = {item["display_name"].lower(): item for item in music_data}
+
+    results = process.extract(query, choices.keys(), scorer=fuzz.WRatio, limit=limit)
+
+    search_results = []
+    for match_text, score, key in results:
+        item = choices[match_text].copy()
+        item["score"] = round(score, 1)
+        search_results.append(item)
+
+    edited_result = []
+
+    for r in search_results:
+
+        duration, picture = extract_media_info(r["path"])
+
+        edited_result.append({
+
+        "title": r["display_name"],
+        "url": r["path"],
+        "duration": duration,
+        "thumbnail": picture
+        })
+    return edited_result
+
+
+def extract_media_info(
+    file_path: str,
+    default_cover: str = "tumbnail.png",
+    as_data_uri: bool = True,
+) -> tuple[float | None, str | None]:
+    audio = File(file_path)
+    if audio is None:
+        raise ValueError(f"unsupported or bad file: {file_path}")
+
+    duration = getattr(audio.info, "length", None)
+
+    cover_bytes: bytes | None = None
+    cover_mime: str = "image/jpeg"
+
+    if isinstance(audio, ID3) or (audio.tags is not None and hasattr(audio.tags, "getall")):
+        tags = audio if isinstance(audio, ID3) else audio.tags
+        apics = tags.getall("APIC")
+        if apics:
+            apic = apics[0]
+            cover_bytes = apic.data
+            if getattr(apic, "mime", None):
+                cover_mime = apic.mime
+
+    if cover_bytes:
+        b64 = base64.b64encode(cover_bytes).decode("ascii")
+        return duration, (f"data:{cover_mime};base64,{b64}" if as_data_uri else b64)
+
+    fallback_path = Path(default_cover)
+    if fallback_path.exists():
+        fallback_bytes = fallback_path.read_bytes()
+        mime = mimetypes.guess_type(fallback_path.name)[0] or "image/png"
+        b64 = base64.b64encode(fallback_bytes).decode("ascii")
+        return duration, (f"data:{mime};base64,{b64}" if as_data_uri else b64)
+
+    return duration, None
 
 async def is_playlist(url):
     """Перевіряє, чи є посилання плейлистом, без важких операцій"""

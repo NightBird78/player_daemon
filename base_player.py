@@ -175,7 +175,8 @@ class BasePlayer(ABC):
             return False
 
         if item.startswith("/"):
-            item = LOCAL_DIR + item
+            if not item.startswith(LOCAL_DIR):
+                item = LOCAL_DIR + item
             if not os.path.exists(item):
                 return False
 
