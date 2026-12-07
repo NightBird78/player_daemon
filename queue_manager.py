@@ -246,3 +246,14 @@ class QueueManager:
         except ValueError:
             pass
         return False, "element not found"
+
+    def repeat(self):
+        try:
+            url = self.get_current_url()
+            if url is None:
+                return False, "no current url"
+            self.active_queue.insert(self.active_index + 1, url)
+            return True, None
+        except ValueError:
+            pass
+        return False, "internal conflict"

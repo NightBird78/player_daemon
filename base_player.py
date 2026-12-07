@@ -376,6 +376,21 @@ class BasePlayer(ABC):
 
         await self.broadcast_state("Stop/End", ws_client=ws_client, broadcast=broadcast)
 
+    async def async_repeat(self, *, ws_client=None, broadcast=True):
+        state, cause = self.queue.repeat()
+        if not state:
+            await self.broadcast_state(
+                "Repeat",
+                ws_client=ws_client,
+                additional={"cause": cause},
+                broadcast=True,
+                _only=ws_client,
+            )
+            return
+        await self.broadcast_state(
+            "Repeat", ws_client=ws_client, broadcast=broadcast, update_queue=True
+        )
+
     async def _wait_for_event(self, event_types, *, timeout=5.0):
         try:
             while True:

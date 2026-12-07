@@ -435,6 +435,32 @@ async def test_ws_shuffle_passive_switch_active(mock_shuffle, player, ws_manager
     mock_shuffle.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_ws_repeat_current(player, ws_manager):
+    expected_result = ["repeat_url", "url0", "url3"]
+
+    player.queue.passive_queue = ["url1", "repeat_url", "url3"]
+    player.queue.passive_index = 1
+    player.queue.active_queue = ["url0"]
+    player.queue.active_index = -1
+    player.queue.mode = "passive"
+    player.queue.current_mode = "passive"
+
+    player.PlaybackStatus = "Playing"
+
+    await ws_manager.ws.send_json({"cmd": "control", "action": "repeat"})
+
+    response = await ws_manager.wait_for_type("response")
+    assert response["action"] == "Repeat"
+
+    resp_update = await ws_manager.wait_for_type("update")
+    result = []
+    for data in resp_update["queue"]:
+        result.append(data["url"])
+
+    assert result == expected_result
+
+
 # ===== test queue actions =====
 unique_tracks_strategy = st.lists(
     st.text(alphabet="abcdefghijklmnopqrstuvwxyz", min_size=1, max_size=5),

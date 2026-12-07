@@ -218,6 +218,11 @@ async def websocket_handler(request):
                 background_tasks.add(task)
                 task.add_done_callback(background_tasks.discard)
                 continue
+            elif action == "repeat":
+                task = asyncio.create_task(debounce(player.async_repeat, ws_client=ws))
+                background_tasks.add(task)
+                task.add_done_callback(background_tasks.discard)
+                continue
 
         elif cmd == "queue_action":
             action = data["action"]
