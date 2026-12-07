@@ -1,6 +1,6 @@
 from server import ws_broadcast
 from mpv_ipc import MPV, MPVError
-from config import cleanup_socket, NEXT_QUEUE_LEN
+from config import cleanup_socket, NEXT_QUEUE_LEN, LOCAL_DIR
 from abc import ABC, abstractmethod
 import subprocess
 import utils
@@ -173,6 +173,11 @@ class BasePlayer(ABC):
     async def add_active(self, item, *, ws_client=None):
         if await utils.is_playlist(item):
             return False
+
+        if item.startswith("/"):
+            item = LOCAL_DIR + item
+            if not os.path.exists(item):
+                return False
 
         should_play = self.queue.add_active(item)
         if should_play:
