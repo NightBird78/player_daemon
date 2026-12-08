@@ -79,7 +79,7 @@ sudo apt update && sudo apt install -y \
 
 #### 2.2. Python-бібліотеки
 ```bash
-pip install websockets pydbus mutagen gbulb yt-dlp aiohttp pygobject==3.48.2
+pip install websockets pydbus mutagen gbulb yt-dlp aiohttp pygobject==3.48.2 rapidfuzz
 ```
 
 ### 3. Встановлення для Windows
@@ -98,7 +98,7 @@ pip install websockets pydbus mutagen gbulb yt-dlp aiohttp pygobject==3.48.2
 #### 3.3. Python-бібліотеки
 Відкрийте **Command Prompt**/**cmd** або **PowerShell** у папці проєкту та виконайте:
 ```bash
-pip install websockets mutagen yt-dlp aiohttp winsdk
+pip install websockets mutagen yt-dlp aiohttp winsdk rapidfuzz
 ```
 
 ### 4. Оновлення компонентів

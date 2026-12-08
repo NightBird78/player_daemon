@@ -77,7 +77,7 @@ sudo apt update && sudo apt install -y \
 
 #### 2.2. Python Libraries
 ```bash
-pip install websockets pydbus mutagen gbulb yt-dlp aiohttp pygobject==3.48.2
+pip install websockets pydbus mutagen gbulb yt-dlp aiohttp pygobject==3.48.2 rapidfuzz
 ```
 
 ### 3. Installation for Windows
@@ -96,7 +96,7 @@ Extract the following files from the downloaded archives and **copy them directl
 #### 3.3. Python Libraries
 Open a **Command Prompt**/**cmd** or **PowerShell** in the project directory and run:
 ```bash
-pip install websockets mutagen yt-dlp aiohttp winsdk
+pip install websockets mutagen yt-dlp aiohttp winsdk rapidfuzz
 ```
 
 ### 4. Updating Components
