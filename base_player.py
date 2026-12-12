@@ -9,9 +9,10 @@ import shutil
 import os
 import yt_dlp
 from pathlib import Path
-from queue_manager import QueueManager
+from queue_manager import QueueManager, QueueLoader
 import sys
 from logger import setup_logger
+from save_decorator import save
 
 
 class BasePlayer(ABC):
@@ -19,10 +20,28 @@ class BasePlayer(ABC):
         self.mpv = MPV(socket)
         self.socket = socket
         self.proc = None
+        self.ready = False
 
         self.updater_lock = asyncio.Lock()
-        self.queue = QueueManager()
-        self.PlaybackStatus = "Stopped"
+        # ---
+        self.state = QueueLoader()
+        head, active, passive = self.state.load()
+        self.queue = QueueManager(
+            active,
+            passive,
+            head.get("active_index", -1),
+            head.get("passive_index", -1),
+            head.get("mode", "passive"),
+        )
+
+        self.volume = head.get("volume", 50)
+        if head.get("active_index", -1) >= 0 or head.get("passive_index", -1) >= 0:
+            self.PlaybackStatus = "Paused"
+        else:
+            self.PlaybackStatus = "Stopped"
+
+        # ---
+
         self.Metadata = {"title": "wait for", "artist": ["queue"]}
 
         self.current_retry = 0
@@ -30,7 +49,6 @@ class BasePlayer(ABC):
 
         self.steps = 15
         self.sleep_time = 1 / self.steps
-        self.max_volume = 50
 
         self.log = setup_logger("player")
 
@@ -48,6 +66,12 @@ class BasePlayer(ABC):
                 raise OSError("yt-dlp is not found in system and/or in PATH")
         self.log.info(f"found youtube-dl: {exists_dlp}")
         self.yt_dlp_path = exists_dlp
+
+        if self.PlaybackStatus == "Paused":
+            self.ready = True
+
+    def to_dict(self):
+        return self.queue.to_dict() | {"volume": self.volume}
 
     async def broadcast_state(
         self,
@@ -170,6 +194,7 @@ class BasePlayer(ABC):
     def get_current_url(self):
         return self.queue.get_current_url()
 
+    @save
     async def add_active(self, item, *, ws_client=None):
         if await utils.is_playlist(item):
             return False
@@ -190,10 +215,12 @@ class BasePlayer(ABC):
             )
         return True
 
+    @save
     async def set_active_queue(self, items):
         self.queue.set_active_queue(items)
         await self.play_current()
 
+    @save
     async def add_passive(self, item, *, ws_client=None):
         should_play = self.queue.add_passive(item)
         if should_play and self.PlaybackStatus != "Playing":
@@ -204,11 +231,13 @@ class BasePlayer(ABC):
                 broadcast=ws_client is not None, ws_client=ws_client
             )
 
+    @save
     async def set_passive_queue(self, items):
         should_play = self.queue.set_passive_queue(items)
         if should_play:
             await self.play_current()
 
+    @save
     async def async_shuffle(self, *, ws_client=None):
         is_active = self.queue.current_mode == "active"
         self.queue.shuffle_passive()
@@ -256,7 +285,7 @@ class BasePlayer(ABC):
                 raise MPVError(f"Не вдалося зняти з паузи: {res.get('error')}")
 
             for i in range(1, self.steps + 1):
-                current_vol = int((i / self.steps) * self.max_volume)
+                current_vol = int((i / self.steps) * self.volume)
                 await self.mpv.send(
                     {"command": ["set_property", "volume", current_vol]}
                 )
@@ -265,7 +294,7 @@ class BasePlayer(ABC):
         else:
             # --- PAUSE (FADE-OUT) ---
             for i in range(self.steps, -1, -1):
-                current_vol = int((i / self.steps) * self.max_volume)
+                current_vol = int((i / self.steps) * self.volume)
                 await self.mpv.send(
                     {"command": ["set_property", "volume", current_vol]}
                 )
@@ -279,9 +308,9 @@ class BasePlayer(ABC):
             ):
                 raise MPVError(f"Не вдалося поставити на паузу: {res.get('error')}")
 
-            await self.mpv.send({"command": ["set_property", "volume", 50]})
+            await self.mpv.send({"command": ["set_property", "volume", self.volume]})
 
-    async def play_current(self, *, broadcast=True, ws_client=None):
+    async def play_current(self, *, broadcast=True, ws_client=None, play_pause=True):
         url = self.queue.get_current_url()
         if not url:
             return
@@ -305,7 +334,7 @@ class BasePlayer(ABC):
                         return await self.async_next()
                     else:
                         self.log.warning(f"try to play: try {self.current_retry}")
-                        return await self.play_current()
+                        return await self.play_current(play_pause=play_pause)
             except asyncio.TimeoutError:
                 self.log.warning("file load timeout, retrying")
                 self.current_retry += 1
@@ -315,15 +344,14 @@ class BasePlayer(ABC):
                     return await self.async_next()
                 else:
                     self.log.warning(f"try to play: try {self.current_retry}")
-                    return await self.play_current()
+                    return await self.play_current(play_pause=play_pause)
             self.current_retry = 0
             await self._wait_for_event(["playback_restart"], timeout=0)
 
             self.update_widget(meta=meta, additional={"CanGoNext": True})
-
             res = {
                 "current": self.queue.get_current_url(),
-                "status": "Playing",
+                "status": "Playing" if play_pause else "Paused" ,
             }
             await self.broadcast_state(
                 "update",
@@ -331,10 +359,12 @@ class BasePlayer(ABC):
                 ws_client=ws_client,
                 additional=res,
             )
-            await self.async_play_pause(broadcast=False)
+            if play_pause:
+                await self.async_play_pause(broadcast=False)
         except Exception as e:
             self.log.error(f"an error in play_current {e}")
 
+    @save
     async def async_next(self, *, broadcast=True, ws_client=None, count=1):
         self.set_meta("loading", "loading")
         self.update_widget(meta=self.get_meta(), additional={"CanGoNext": False})
@@ -367,6 +397,7 @@ class BasePlayer(ABC):
         else:
             await self.async_stop(ws_client=ws_client, broadcast=broadcast)
 
+    @save
     async def async_stop(self, *, ws_client=None, broadcast=True):
         try:
             await self.mpv.send({"command": ["set_property", "pause", True]})
@@ -382,6 +413,7 @@ class BasePlayer(ABC):
 
         await self.broadcast_state("Stop/End", ws_client=ws_client, broadcast=broadcast)
 
+    @save
     async def async_repeat(self, *, ws_client=None, broadcast=True):
         state, cause = self.queue.repeat()
         if not state:

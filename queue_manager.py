@@ -1,15 +1,133 @@
+import asyncio
 import random
+import json
+import os
+from typing import Any
+from collections.abc import Iterator
+from pathlib import Path
+
+
+class QueueLoader:
+    def __init__(self):
+        self.file = "queue.jsonl"
+        self.cache = {}
+        self.delay = 10  # seconds
+        # self.lock = asyncio.Lock()
+        self.task: asyncio.Task[Any] = None
+
+    def _serialize(self, data: list[dict]) -> Iterator[str]:
+        for line in data:
+            yield json.dumps(line) + "\n"
+
+    def _deserialize(self, data: str) -> dict:
+        return json.loads(data)
+
+    def _format(self, queue, category) -> list[dict]:
+        return [{"url": x, "type": category} for x in queue]
+
+    def _format_data(
+        self, active_queue, passive_queue, active_index, passive_index, mode, volume
+    ) -> tuple[dict, list[dict]]:
+        return {
+            "volume": volume,
+            "mode": mode,
+            "active_index": active_index,
+            "passive_index": passive_index,
+        }, self._format(active_queue, "active") + self._format(passive_queue, "passive")
+
+    @staticmethod
+    def _write_atomic(
+        target: Path,
+        head: object,
+        body: object,
+        serialize,
+    ) -> None:
+        tmp = target.with_name(target.name + ".tmp")
+        try:
+            with open(tmp, "w", encoding="utf-8") as file:
+                file.write(next(serialize([head])))
+                file.writelines(serialize(body))
+                file.flush()
+            os.replace(tmp, target)
+        except BaseException:
+            if tmp.exists():
+                tmp.unlink(missing_ok=True)
+            raise
+
+    async def _bulk_save(self, to_dict):
+        try:
+            await asyncio.sleep(self.delay)
+            data = to_dict()
+
+            head, body = self._format_data(
+                data["active_queue"],
+                data["passive_queue"],
+                data["active_index"],
+                data["passive_index"],
+                data["mode"],
+                data["volume"],
+            )
+
+            target = Path(self.file)
+            await asyncio.to_thread(
+                self._write_atomic,
+                target,
+                head,
+                body,
+                self._serialize,
+            )
+        except asyncio.CancelledError:
+            pass
+
+    def save(self, to_dict):
+        if self.task is not None:
+            self.task.cancel()
+
+        self.task = asyncio.create_task(self._bulk_save(to_dict))
+
+    def load(self):
+        active_queue: list = []
+        passive_queue: list = []
+        queues_by_type = {
+            "active": active_queue,
+            "passive": passive_queue,
+        }
+
+        src = Path(self.file)
+        if not src.exists():
+            return {}, [], []
+
+        with open(src, "r", encoding="utf-8") as file:
+            head_line = file.readline()
+            if not head_line:
+                return {}, [], []
+
+            head = self._deserialize(head_line.strip())
+
+            for line in file:
+                line = line.strip()
+                if not line:
+                    continue
+
+                data = self._deserialize(line)
+                queue_type = data.get("type")
+                url = data.get("url")
+
+                if queue_type in queues_by_type and url is not None:
+                    queues_by_type[queue_type].append(url)
+
+        return head, active_queue, passive_queue
 
 
 class QueueManager:
-    def __init__(self):
-        self.active_queue = []
-        self.passive_queue = []
+    def __init__(self, active_queue=None, passive_queue=None, active_index=-1, passive_index=-1, mode="passive"):
+        self.active_queue = [] if active_queue is None else active_queue
+        self.passive_queue = [] if passive_queue is None else passive_queue
         self.queue_list = []
-        self.active_index = -1
-        self.passive_index = -1
-        self.mode = "passive"
-        self.current_mode = "passive"
+        self.active_index = active_index
+        self.passive_index = passive_index
+        self.mode = mode
+        self.current_mode = mode
 
     def clear(self):
         """Повне очищення всіх черг та скидання індексів."""
@@ -129,6 +247,7 @@ class QueueManager:
 
         return slots
 
+    @DeprecationWarning
     def next(self, trackId, _in):
         try:
             match _in:
@@ -257,3 +376,12 @@ class QueueManager:
         except ValueError:
             pass
         return False, "internal conflict"
+
+    def to_dict(self):
+        return {
+            "active_queue": self.active_queue,
+            "passive_queue": self.passive_queue,
+            "active_index": self.active_index,
+            "passive_index": self.passive_index,
+            "mode": self.current_mode,
+        }

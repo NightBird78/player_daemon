@@ -140,6 +140,7 @@ async def websocket_handler(request):
     connected_clients.add(ws)
 
     player = request.app["player"]
+
     await send_response(
         ws,
         player,
@@ -245,6 +246,7 @@ async def websocket_handler(request):
                 if not status:
                     await send_response(ws, player, "warning", {"warning": response})
                     continue
+                player.state.save(player.to_dict)
 
         elif cmd == "search":
             result = await utils.search(data["text"])
@@ -297,6 +299,9 @@ async def start_server(player):
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", PORT).start()
     await player.init_mpv()
+    if player.ready:
+        await player.play_current(play_pause=False)
+        await player._update_queue()
 
     IP = get_local_ip()
     log.info(f"Сервер запущено на http://{IP}:{PORT}")

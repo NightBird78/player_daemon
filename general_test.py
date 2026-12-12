@@ -71,6 +71,8 @@ class WSMessageManager:
 def player(request, mocker):
     mocker.patch("base_player.subprocess.Popen", return_value=MagicMock(pid=1234))
     mocker.patch("base_player.cleanup_socket")
+    mock_cls = mocker.patch("base_player.QueueLoader")
+    mock_cls.return_value.load.return_value = ({}, [], [])
 
     match request.param:
         case "linux":
@@ -80,7 +82,6 @@ def player(request, mocker):
         case "standalone":
             p = StandalonePlayer()
 
-    p = MPRISPlayer() if request.param == "linux" else SMTCPlayer(None)
     p.steps = 1
     p.sleep_time = 0.05
     p.mpv = MagicMock()
