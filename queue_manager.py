@@ -120,7 +120,14 @@ class QueueLoader:
 
 
 class QueueManager:
-    def __init__(self, active_queue=None, passive_queue=None, active_index=-1, passive_index=-1, mode="passive"):
+    def __init__(
+        self,
+        active_queue=None,
+        passive_queue=None,
+        active_index=-1,
+        passive_index=-1,
+        mode="passive",
+    ):
         self.active_queue = [] if active_queue is None else active_queue
         self.passive_queue = [] if passive_queue is None else passive_queue
         self.queue_list = []
@@ -247,7 +254,6 @@ class QueueManager:
 
         return slots
 
-    @DeprecationWarning
     def next(self, trackId, _in):
         try:
             match _in:
