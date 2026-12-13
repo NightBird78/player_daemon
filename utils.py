@@ -275,8 +275,8 @@ async def fetch_metadata(url):
         try:
             audio = EasyID3(url)
             return {
-                "title": audio.get("title", ["Невідомо"])[0],
-                "artist": audio.get("artist", ["Невідомо"])[0],
+                "title": audio.get("title", ["Unknown"])[0],
+                "artist": audio.get("artist", ["Unknown"])[0],
             }
         except:
             return {"title": "Unknown File", "artist": ["Unknown"]}
