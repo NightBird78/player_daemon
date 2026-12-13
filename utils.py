@@ -23,9 +23,7 @@ async def search(text):
     """шукає перші 5 результатів за текстом та повертає дані разом із прев'ю"""
 
     if text.startswith("/"):
-        return fuzzy_search_music(
-            text[1:], scan_audio_files(LOCAL_DIR)
-        )
+        return fuzzy_search_music(text[1:], scan_audio_files(LOCAL_DIR))
 
     ydl_opts = {
         "format": "bestaudio/best",
@@ -67,14 +65,24 @@ async def search(text):
     return await asyncio.to_thread(find)
 
 
+scan_cache = {}
+
+
 def scan_audio_files(directory: str):
     """Сканує директорію та збирає метадані з аудіофайлів."""
     audio_extensions = {".mp3", ".flac", ".m4a", ".ogg", ".wav", ".opus"}
     music_data = []
+    now = int(time.time())
 
     for file_path in Path(directory).rglob("*"):
         if file_path.suffix.lower() in audio_extensions:
             try:
+                if file_path in scan_cache:
+                    data = scan_cache[file_path]
+                    data["time"] = now
+                    music_data.append(data)
+                    continue
+
                 audio = File(file_path, easy=True)
                 if audio is not None:
                     artist = audio.get("artist", ["Unknown Artist"])[0]
@@ -82,17 +90,22 @@ def scan_audio_files(directory: str):
                     album = audio.get("album", ["Unknown Album"])[0]
 
                     display_name = f"{artist} - {title} ({album})"
-                    music_data.append(
-                        {
-                            "path": str(file_path),
-                            "artist": artist,
-                            "title": title,
-                            "album": album,
-                            "display_name": display_name,
-                        }
-                    )
+                    data = {
+                        "path": str(file_path),
+                        "artist": artist,
+                        "title": title,
+                        "album": album,
+                        "display_name": display_name,
+                        "time": now,
+                    }
+                    music_data.append(data)
+                    scan_cache[file_path] = data
             except Exception as e:
                 print(f"Помилка читання файлу {file_path.name}: {e}")
+
+    expired_keys = [k for k, v in scan_cache.items() if now - v["time"] > 10]
+    for k in expired_keys:
+        del scan_cache[k]
 
     return music_data
 
@@ -104,7 +117,9 @@ def fuzzy_search_music(query: str, music_data: list, limit: int = 5):
 
     choices = {item["display_name"].lower(): item for item in music_data}
 
-    results = process.extract(query, choices.keys(), scorer=fuzz.WRatio, limit=limit)
+    results = process.extract(
+        query, choices.keys(), scorer=fuzz.partial_ratio, limit=limit
+    )
 
     search_results = []
     for match_text, score, key in results:
@@ -115,16 +130,16 @@ def fuzzy_search_music(query: str, music_data: list, limit: int = 5):
     edited_result = []
 
     for r in search_results:
-
         duration, picture = extract_media_info(r["path"])
 
-        edited_result.append({
-
-        "title": r["display_name"],
-        "url": r["path"],
-        "duration": duration,
-        "thumbnail": picture
-        })
+        edited_result.append(
+            {
+                "title": r["display_name"],
+                "url": r["path"],
+                "duration": duration,
+                "thumbnail": picture,
+            }
+        )
     return edited_result
 
 
@@ -142,7 +157,9 @@ def extract_media_info(
     cover_bytes: bytes | None = None
     cover_mime: str = "image/jpeg"
 
-    if isinstance(audio, ID3) or (audio.tags is not None and hasattr(audio.tags, "getall")):
+    if isinstance(audio, ID3) or (
+        audio.tags is not None and hasattr(audio.tags, "getall")
+    ):
         tags = audio if isinstance(audio, ID3) else audio.tags
         apics = tags.getall("APIC")
         if apics:
@@ -163,6 +180,7 @@ def extract_media_info(
         return duration, (f"data:{mime};base64,{b64}" if as_data_uri else b64)
 
     return duration, None
+
 
 async def is_playlist(url):
     """Перевіряє, чи є посилання плейлистом, без важких операцій"""
