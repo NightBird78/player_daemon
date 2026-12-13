@@ -1,3 +1,5 @@
+import time
+
 from server import start_server, ws_broadcast
 from player import create_player
 import asyncio
@@ -33,9 +35,14 @@ async def event_processor(player):
                 continue
             await player.async_next()
         else:
-            log.debug("event processor:", event)
+            log.debug(f"event processor: {event}")
+            exp = event.get("_expirity_time", -1)
+            if exp > 0 and time.time() - exp > 5:
+                log.debug(f"event processor: {event['type']} skipped")
+                continue
+
             await player.mpv.event_queue.put(event)
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(1)
 
 
 if __name__ == "__main__":

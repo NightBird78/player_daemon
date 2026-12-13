@@ -77,13 +77,13 @@ class MPV:
                     elif response.get("event") == "file-loaded":
                         await self.event_queue.put({"type": "file_loaded"})
                     elif response.get("event") == "idle":
-                        await self.event_queue.put({"type": "idle"})
+                        await self.event_queue.put({"type": "idle", "_expirity_time": int(time.time())})
                     elif response.get("event") == "playback-restart":
-                        await self.event_queue.put({"type": "playback_restart"})
+                        await self.event_queue.put({"type": "playback_restart", "_expirity_time": int(time.time())})
                     # elif response.get("event") == "start-file":
                     # await self.event_queue.put({"type": "start_file"})
                     else:
-                        self.log.debug(response)
+                        self.log.debug(f"void response: {response}")
                 except json.JSONDecodeError:
                     continue
         except Exception as e:
