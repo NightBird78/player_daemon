@@ -36,8 +36,8 @@ class MPRISPlayer(BasePlayer):
         self.CanPlay = True
         self.CanPause = True
         self.Metadata = {
-            "xesam:title": GLib.Variant("s", "wait for"),
-            "xesam:artist": GLib.Variant("as", ["queue"]),
+            "xesam:title": GLib.Variant("s", self.Metadata["title"]),
+            "xesam:artist": GLib.Variant("as", self.Metadata["artist"]),
         }
 
     def update_widget(self, meta, additional: dict = {}, **kw):

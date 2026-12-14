@@ -42,7 +42,7 @@ class BasePlayer(ABC):
 
         # ---
 
-        self.Metadata = {"title": "wait for", "artist": ["queue"]}
+        self.Metadata = {"title": "wait for" if self.PlaybackStatus == "Stopped" else "Loading track...", "artist": ["queue"]}
 
         self.current_retry = 0
         self.max_retry = 3

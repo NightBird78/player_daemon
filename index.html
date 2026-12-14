@@ -90,6 +90,23 @@
         .arrow-toggle { border-radius: 0 8px 8px 0; border-left: 1px solid rgba(0,0,0,0.1); padding: 0 10px; }
         .send-btn:hover:not(:disabled) { opacity: 0.9; }
         .send-btn:disabled { background: #333 !important; color: #666; cursor: not-allowed; }
+        .send-btn.is-loading .btn-label {visibility: hidden; }
+        .send-btn.is-loading::after {
+            content: "";
+            position: absolute;
+            width: 16px;
+            height: 16px;
+            border: 2px solid currentColor;
+            border-right-color: transparent;
+            border-radius: 50%;
+            animation: btn-spin 0.6s linear infinite;
+        }
+
+        @keyframes btn-spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
 
         .main-grid {
             display: grid;
@@ -428,7 +445,9 @@
         </div>
 
         <div class="split-container">
-            <button id="sendBtn" class="send-btn main-action" onclick="searchInputMessage()" disabled>Search</button>
+            <button id="sendBtn" class="send-btn main-action" onclick="searchInputMessage()" disabled>
+                <span class="btn-label">Search</span>
+            </button>
             <div class="dropdown-wrapper">
                 <button id="arrowBtn" class="send-btn arrow-toggle" onclick="toggleDropdown(event)" disabled>
                     <span class="mdi mdi-chevron-down"></span>
@@ -523,6 +542,9 @@
         let socket;
         let reconnectTimeout = null;
         let connectionTimeout = null;
+
+        let searchSpinnerTimer = null;
+        let isSearching = false;
 
         function connect() {
             if (reconnectTimeout) {
@@ -623,8 +645,9 @@
                 addLog(responseLog, responseLogMob, data.warning, "warn-tag");
             }
             else if (data.type === "search_result") {
+                stopSearchLoading();
                 addLog(responseLog, responseLogMob, `Search result`, "res-tag");
-                
+
                 searchResults.innerHTML = '';
                 if (data.search_result && data.search_result.length > 0) {
                     data.search_result.forEach(item => {
@@ -795,11 +818,32 @@
             }
         }
 
+        function startSearchLoading() {
+            clearTimeout(searchSpinnerTimer);
+            isSearching = true;
+            // sendBtn.disabled = true;
+
+            searchSpinnerTimer = setTimeout(() => {
+                if (isSearching) {
+                    sendBtn.classList.add("is-loading");
+                }
+            }, 500);
+        }
+
+        function stopSearchLoading() {
+            clearTimeout(searchSpinnerTimer);
+            searchSpinnerTimer = null;
+            isSearching = false;
+            sendBtn.classList.remove("is-loading");
+        }
+
         function searchInputMessage() {
-            if (input.value.trim()) {
-                sendCommand({ cmd: "search", text: input.value });
-                input.value = '';
-            }
+            const query = input.value.trim();
+            if (!query) return;
+
+            startSearchLoading();
+            sendCommand({ cmd: "search", text: query });
+            input.value = '';
         }
 
         function toggleItemMenu(event, trackId) {
@@ -865,7 +909,16 @@
         }
         function sendControl(action) { sendCommand({ cmd: "control", action }); }
         function sendListMessage() { sendCommand({ cmd: "localplaylist" }); }
-        function sendCommand(obj) { if (socket?.readyState === 1) socket.send(JSON.stringify(obj)); }
+        function sendCommand(obj) {
+
+            if (socket?.readyState === 1) {
+                if (document.getElementById('player-status').innerText == "WAITING..." && obj?.cmd == "play") {
+                    document.getElementById('player-status').innerText = "LOADING"
+                    document.getElementById('current-track').innerText = "Loading track..."
+                }
+                socket.send(JSON.stringify(obj));
+            }
+        }
 
         input.onkeypress = (e) => { if (e.key === "Enter") searchInputMessage(); };
         
