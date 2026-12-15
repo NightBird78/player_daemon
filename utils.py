@@ -101,7 +101,7 @@ def scan_audio_files(directory: str):
                     music_data.append(data)
                     scan_cache[file_path] = data
             except Exception as e:
-                print(f"Помилка читання файлу {file_path.name}: {e}")
+                log.error(f"Помилка читання файлу {file_path.name}", exc_info=e)
 
     expired_keys = [k for k, v in scan_cache.items() if now - v["time"] > 10]
     for k in expired_keys:
