@@ -157,7 +157,7 @@ async def ws_manager(player, aiohttp_client):
 async def test_player_play_current_updates_metadata(player):
     player.queue.active_queue = ["http://fakeurl.com"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
 
     await player.play_current()
 
@@ -169,7 +169,7 @@ async def test_player_play_current_updates_metadata(player):
 async def test_player_pause(player):
     player.queue.active_queue = ["http://fakeurl.com"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.PlaybackStatus = "Playing"
 
     await player.async_play_pause()
@@ -188,7 +188,7 @@ async def test_ws_playpause(player, ws_manager):
 
     player.queue.active_queue = ["http://fakeurl.com"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.PlaybackStatus = "Playing"
 
     await ws_manager.ws.send_json({"cmd": "control", "action": "pause"})
@@ -223,13 +223,13 @@ async def test_player_stop_clears_everything(player):
 async def test_fallback_to_passive_when_active_ends(player):
     player.queue.active_queue = ["last_active_url"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.queue.passive_queue = ["passive_url"]
     player.queue.passive_index = -1
 
     await player.async_next()
 
-    assert player.queue.mode == "passive"
+    assert player.queue.next_mode == "passive"
     assert player.queue.passive_index == 0
 
 
@@ -263,7 +263,7 @@ async def test_ws_multiple_plays_queue_management(player, ws_manager):
     url = "http://fakeurl.com"
     player.queue.passive_queue = ["url"]
     player.queue.passive_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.queue.current_mode = "passive"
     player.PlaybackStatus = "Playing"
 
@@ -285,7 +285,7 @@ async def test_ws_play_next(player, ws_manager):
     server.buckets.clear()
     player.queue.active_queue = ["url1", "url2"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.queue.current_mode = "active"
     player.PlaybackStatus = "Playing"
 
@@ -307,7 +307,7 @@ async def test_ws_play_next(player, ws_manager):
 async def test_ws_eoq(player, ws_manager):
     player.queue.passive_queue = ["passive_url"]
     player.queue.passive_index = 0
-    player.queue.mode = "passive"
+    player.queue.next_mode = "passive"
     player.PlaybackStatus = "Playing"
 
     await player.async_next()
@@ -337,7 +337,7 @@ async def test_ws_queue_structure(player, ws_manager):
     player.queue.active_index = 0
     player.queue.passive_index = -1
 
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.PlaybackStatus = "Playing"
 
     await player._update_queue()
@@ -386,7 +386,7 @@ async def test_ws_shuffle_passive_while_active(mock_shuffle, player, ws_manager)
     player.queue.passive_index = 1
     player.queue.active_queue = ["url0"]
     player.queue.active_index = 0
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.queue.current_mode = "active"
 
     player.PlaybackStatus = "Playing"
@@ -417,7 +417,7 @@ async def test_ws_shuffle_passive_switch_active(mock_shuffle, player, ws_manager
     player.queue.passive_index = 1
     player.queue.active_queue = ["url0"]
     player.queue.active_index = -1
-    player.queue.mode = "active"
+    player.queue.next_mode = "active"
     player.queue.current_mode = "passive"
 
     player.PlaybackStatus = "Playing"
@@ -444,7 +444,7 @@ async def test_ws_repeat_current(player, ws_manager):
     player.queue.passive_index = 1
     player.queue.active_queue = ["url0"]
     player.queue.active_index = -1
-    player.queue.mode = "passive"
+    player.queue.next_mode = "passive"
     player.queue.current_mode = "passive"
 
     player.PlaybackStatus = "Playing"

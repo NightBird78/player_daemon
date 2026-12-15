@@ -26,11 +26,19 @@ class QueueLoader:
         return [{"url": x, "type": category} for x in queue]
 
     def _format_data(
-        self, active_queue, passive_queue, active_index, passive_index, mode, volume
+        self,
+        active_queue,
+        passive_queue,
+        active_index,
+        passive_index,
+        next_mode,
+        current_mode,
+        volume,
     ) -> tuple[dict, list[dict]]:
         return {
             "volume": volume,
-            "mode": mode,
+            "next_mode": next_mode,
+            "current_mode": current_mode,
             "active_index": active_index,
             "passive_index": passive_index,
         }, self._format(active_queue, "active") + self._format(passive_queue, "passive")
@@ -56,7 +64,6 @@ class QueueLoader:
 
     async def _bulk_save(self, to_dict):
         try:
-            await asyncio.sleep(self.delay)
             data = to_dict()
 
             head, body = self._format_data(
@@ -64,7 +71,8 @@ class QueueLoader:
                 data["passive_queue"],
                 data["active_index"],
                 data["passive_index"],
-                data["mode"],
+                data["next_mode"],
+                data["current_mode"],
                 data["volume"],
             )
 
@@ -126,15 +134,16 @@ class QueueManager:
         passive_queue=None,
         active_index=-1,
         passive_index=-1,
-        mode="passive",
+        next_mode="passive",
+        current_mode="passive",
     ):
         self.active_queue = [] if active_queue is None else active_queue
         self.passive_queue = [] if passive_queue is None else passive_queue
         self.queue_list = []
         self.active_index = active_index
         self.passive_index = passive_index
-        self.mode = mode
-        self.current_mode = mode
+        self.next_mode = next_mode
+        self.current_mode = current_mode
 
     def clear(self):
         """Повне очищення всіх черг та скидання індексів."""
@@ -143,21 +152,25 @@ class QueueManager:
         self.queue_list.clear()
         self.active_index = -1
         self.passive_index = -1
-        self.mode = "passive"
+        self.next_mode = "passive"
         self.current_mode = "passive"
 
     def get_current_url(self):
         """Повертає URL треку, який має відтворюватися зараз."""
-        if self.mode == "active" and 0 <= self.active_index < len(self.active_queue):
+        if self.next_mode == "active" and 0 <= self.active_index < len(
+            self.active_queue
+        ):
             return self.active_queue[self.active_index]
-        if self.mode == "passive" and 0 <= self.passive_index < len(self.passive_queue):
+        if self.next_mode == "passive" and 0 <= self.passive_index < len(
+            self.passive_queue
+        ):
             return self.passive_queue[self.passive_index]
         return None
 
     def add_active(self, item) -> bool:
         """Додає один трек до активної черги. Повертає True, якщо треба запустити плеєр."""
         self.active_queue.append(item)
-        self.mode = "active"
+        self.next_mode = "active"
 
         if self.passive_index == -1 and self.active_index == -1:
             self.active_index = 0
@@ -169,13 +182,13 @@ class QueueManager:
         """Перезаписує активну чергу."""
         self.active_queue = items.copy()
         self.active_index = 0
-        self.mode = "active"
+        self.next_mode = "active"
         self.current_mode = "active"
 
     def add_passive(self, item) -> bool:
         """Додає один трек до пасивної черги. Повертає True, якщо треба запустити плеєр."""
         self.passive_queue.append(item)
-        if self.passive_index == -1 and self.mode == "passive":
+        if self.passive_index == -1 and self.next_mode == "passive":
             self.passive_index = 0
             return True
         return False
@@ -183,7 +196,7 @@ class QueueManager:
     def set_passive_queue(self, items: list) -> bool:
         """Перезаписує пасивну чергу. Повертає True, якщо треба запустити плеєр."""
         self.passive_queue = items.copy()
-        if self.mode == "passive":
+        if self.next_mode == "passive":
             self.passive_index = 0
             return True
         return False
@@ -200,7 +213,7 @@ class QueueManager:
         """
         local_count = max(1, count)
 
-        if self.mode == "active":
+        if self.next_mode == "active":
             self.current_mode = "active"
             if self.active_index + local_count < len(self.active_queue):
                 self.active_index += local_count
@@ -212,7 +225,7 @@ class QueueManager:
                 self.active_queue.clear()
                 self.active_index = -1
 
-                self.mode = "passive"
+                self.next_mode = "passive"
                 self.current_mode = "passive"
 
                 if self.passive_queue:
@@ -269,7 +282,7 @@ class QueueManager:
                     return False, f"cannot find data '{_in}'"
         except ValueError:
             return False, f"Track not found in '{_in}'"
-        self.mode = "active"
+        self.next_mode = "active"
         return True, None
 
     def move(self, trackId, _to, _in):
@@ -318,7 +331,7 @@ class QueueManager:
                     idx = self.passive_queue.index(trackId, self.passive_index + 1)
                     self.passive_queue.pop(idx)
                     self.active_queue.append(trackId)
-                    self.mode = "active"
+                    self.next_mode = "active"
                     res, cause = True, None
                 except ValueError:
                     res, cause = False, "no this element in passive"
@@ -378,6 +391,7 @@ class QueueManager:
             if url is None:
                 return False, "no current url"
             self.active_queue.insert(self.active_index + 1, url)
+            self.next_mode = "active"
             return True, None
         except ValueError:
             pass
@@ -389,5 +403,6 @@ class QueueManager:
             "passive_queue": self.passive_queue,
             "active_index": self.active_index,
             "passive_index": self.passive_index,
-            "mode": self.current_mode,
+            "next_mode": self.next_mode,
+            "current_mode": self.current_mode,
         }
