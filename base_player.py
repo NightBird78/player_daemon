@@ -31,7 +31,8 @@ class BasePlayer(ABC):
             passive,
             head.get("active_index", -1),
             head.get("passive_index", -1),
-            head.get("mode", "passive"),
+            head.get("next_mode", "passive"),
+            head.get("current_mode", "passive"),
         )
 
         self.volume = head.get("volume", 50)
@@ -42,7 +43,12 @@ class BasePlayer(ABC):
 
         # ---
 
-        self.Metadata = {"title": "wait for" if self.PlaybackStatus == "Stopped" else "Loading track...", "artist": ["queue"]}
+        self.Metadata = {
+            "title": "Idle"
+            if self.PlaybackStatus == "Stopped"
+            else "Loading track...",
+            "artist": ["wait for queue"],
+        }
 
         self.current_retry = 0
         self.max_retry = 3
@@ -351,7 +357,7 @@ class BasePlayer(ABC):
             self.update_widget(meta=meta, additional={"CanGoNext": True})
             res = {
                 "current": self.queue.get_current_url(),
-                "status": "Playing" if play_pause else "Paused" ,
+                "status": "Playing" if play_pause else "Paused",
             }
             await self.broadcast_state(
                 "update",
@@ -406,7 +412,7 @@ class BasePlayer(ABC):
             pass
 
         self.PlaybackStatus = "Stopped"
-        self.set_meta("wait for", "queue")
+        self.set_meta("Idle", "wait for queue")
         self.update_widget(meta=self.get_meta(), additional={"CanGoNext": False})
 
         self.queue.clear()
@@ -427,6 +433,17 @@ class BasePlayer(ABC):
             return
         await self.broadcast_state(
             "Repeat", ws_client=ws_client, broadcast=broadcast, update_queue=True
+        )
+
+    async def set_volume(self, volume, *, ws_client=None, broadcast=True):
+        volume = max(0, min(100, volume))
+
+        res = await self.mpv.send({"command": ["set_property", "volume", volume]})
+        if isinstance(res, dict) and res.get("error") and res.get("error") != "success":
+            raise MPVError(f"Cannot set new volume: {res.get('error')}")
+        self.volume = volume
+        await self.broadcast_state(
+            "volume", ws_client=ws_client, additional={"volume": volume}
         )
 
     async def _wait_for_event(self, event_types, *, timeout=5.0):

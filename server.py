@@ -72,6 +72,18 @@ async def delayed_next(cmd: str, player, ws):
         pass
 
 
+async def delayed_volume(cmd: str, player, ws):
+    try:
+        await asyncio.sleep(DEBOUNCE_TIME)
+        async with lock:
+            bucket = buckets.get(cmd)
+            if bucket:
+                await player.set_volume(bucket["volume"], ws_client=ws)
+                buckets.pop(cmd, None)
+    except asyncio.CancelledError:
+        pass
+
+
 async def debounce(funk, *args, **kwargs):
     if lock.locked():
         return
@@ -148,6 +160,7 @@ async def websocket_handler(request):
         {
             "action": "init",
             "percent": (await player.mpv.get_property("percent-pos")) or 0,
+            "volume": player.volume,
         },
     )
 
@@ -191,14 +204,14 @@ async def websocket_handler(request):
             action = data["action"]
 
             if action == "next":
-                if cmd in buckets:
-                    buckets[cmd]["task"].cancel()
-                    buckets[cmd]["count"] += 1
+                if action in buckets:
+                    buckets[action]["task"].cancel()
+                    buckets[action]["count"] += 1
                 else:
-                    buckets[cmd] = {"count": 1, "task": None}
+                    buckets[action] = {"count": 1, "task": None}
 
-                buckets[cmd]["task"] = asyncio.create_task(
-                    delayed_next(cmd, player, ws)
+                buckets[action]["task"] = asyncio.create_task(
+                    delayed_next(action, player, ws)
                 )
                 continue
 
@@ -224,6 +237,15 @@ async def websocket_handler(request):
                 background_tasks.add(task)
                 task.add_done_callback(background_tasks.discard)
                 continue
+        if cmd == "volume":
+            if cmd in buckets:
+                buckets[cmd]["task"].cancel()
+                buckets[cmd]["colume"] = data["value"]
+            else:
+                buckets[cmd] = {"task": None, "volume": data["value"]}
+
+            buckets[cmd]["task"] = asyncio.create_task(delayed_volume(cmd, player, ws))
+            continue
 
         elif cmd == "queue_action":
             action = data["action"]
